@@ -1,129 +1,143 @@
-import React, { useCallback, useEffect, useState } from "react";
-import { StyleSheet, Text, View, useColorScheme } from "react-native";
+import React from "react";
+import { StyleSheet, TextInput, View, useColorScheme } from "react-native";
 import Animated, {
+  useAnimatedProps,
   useAnimatedStyle,
+  useDerivedValue,
   useSharedValue,
 } from "react-native-reanimated";
+import { scheduleOnRN } from "react-native-worklets";
 import { LinearGradient } from "expo-linear-gradient";
-import { HorizontalSpectrumSlider } from "./HorizontalSpectrumSlider";
 import {
-  RAINBOW_COLORS,
+  HorizontalSpectrumSlider,
+  SliderHitSlop,
+} from "./HorizontalSpectrumSlider";
+import {
+  DEFAULT_SATURATION,
+  HUE_SPECTRUM_COLORS,
+  TONE_OVERLAY_COLORS,
+  TONE_OVERLAY_LOCATIONS,
   hslToHex,
   hslToHexWorklet,
+  lightnessToProgress,
+  progressToHueWorklet,
+  progressToLightnessWorklet,
 } from "../utils/colorMath";
+
+const AnimatedTextInput = Animated.createAnimatedComponent(TextInput);
+
+const TOP_SLIDER_HIT_SLOP: SliderHitSlop = {
+  top: 12,
+  bottom: 4,
+  left: 12,
+  right: 12,
+};
+
+const BOTTOM_SLIDER_HIT_SLOP: SliderHitSlop = {
+  top: 4,
+  bottom: 12,
+  left: 12,
+  right: 12,
+};
+
+const TONE_GRADIENT_START = { x: 0, y: 0.5 } as const;
+const TONE_GRADIENT_END = { x: 1, y: 0.5 } as const;
 
 interface CustomColorPickerProps {
   initialHue: number;
   initialLightness: number;
-  containerWidth: number;
   onCommitHex: (hex: string) => void;
 }
 
 export function CustomColorPicker({
   initialHue,
   initialLightness,
-  containerWidth,
   onCommitHex,
 }: CustomColorPickerProps) {
   const isDark = useColorScheme() === "dark";
   const hueProgressSV = useSharedValue(initialHue / 359);
-  const toneProgressSV = useSharedValue(
-    Math.max(0, Math.min(1, (initialLightness - 15) / 67))
+  const toneProgressSV = useSharedValue(lightnessToProgress(initialLightness));
+
+  const initialDisplayHex = hslToHex(
+    initialHue,
+    DEFAULT_SATURATION,
+    initialLightness
   );
 
-  const [displayHex, setDisplayHex] = useState(() =>
-    hslToHex(initialHue, 88, initialLightness)
-  );
-
-  useEffect(() => {
-    hueProgressSV.value = initialHue / 359;
-    toneProgressSV.value = Math.max(
-      0,
-      Math.min(1, (initialLightness - 15) / 67)
-    );
-    setDisplayHex(hslToHex(initialHue, 88, initialLightness));
-  }, [initialHue, initialLightness, hueProgressSV, toneProgressSV]);
-
-  const syncHexToJS = useCallback(() => {
-    const h = Math.round(hueProgressSV.value * 359);
-    const l = Math.round(15 + toneProgressSV.value * 67);
-    const hex = hslToHex(h, 88, l);
-    setDisplayHex(hex);
-    onCommitHex(hex);
-  }, [hueProgressSV, toneProgressSV, onCommitHex]);
-
-  const swatchAnimatedStyle = useAnimatedStyle(() => {
-    const h = Math.round(hueProgressSV.value * 359);
-    const l = Math.round(15 + toneProgressSV.value * 67);
-    return {
-      backgroundColor: hslToHexWorklet(h, 88, l),
-    };
+  const pureHueHexSV = useDerivedValue(() => {
+    const h = progressToHueWorklet(hueProgressSV.get());
+    return hslToHexWorklet(h, DEFAULT_SATURATION, 50);
   });
 
-  const hueThumbColorStyle = useAnimatedStyle(() => {
-    const h = Math.round(hueProgressSV.value * 359);
-    return {
-      backgroundColor: hslToHexWorklet(h, 88, 50),
-    };
+  const selectedHexSV = useDerivedValue(() => {
+    const h = progressToHueWorklet(hueProgressSV.get());
+    const l = progressToLightnessWorklet(toneProgressSV.get());
+    return hslToHexWorklet(h, DEFAULT_SATURATION, l);
   });
 
-  const toneBarBaseStyle = useAnimatedStyle(() => {
-    const h = Math.round(hueProgressSV.value * 359);
-    return {
-      backgroundColor: hslToHexWorklet(h, 88, 50),
-    };
-  });
+  const commitHexWorklet = () => {
+    "worklet";
+    const h = progressToHueWorklet(hueProgressSV.get());
+    const l = progressToLightnessWorklet(toneProgressSV.get());
+    scheduleOnRN(onCommitHex, hslToHexWorklet(h, DEFAULT_SATURATION, l));
+  };
 
-  const sliderWidth =
-    containerWidth > 0 ? Math.max(180, containerWidth - 110) : 220;
+  const swatchAnimatedStyle = useAnimatedStyle(() => ({
+    backgroundColor: selectedHexSV.get(),
+  }));
+
+  const hueColorStyle = useAnimatedStyle(() => ({
+    backgroundColor: pureHueHexSV.get(),
+  }));
+
+  const hexLabelAnimatedProps = useAnimatedProps(() => {
+    const text = selectedHexSV.get();
+    return { text, defaultValue: text };
+  });
 
   return (
     <View style={styles.row}>
       <View style={styles.swatchCol}>
         <Animated.View style={[styles.swatch, swatchAnimatedStyle]} />
-        <Text
+        <AnimatedTextInput
+          editable={false}
+          pointerEvents="none"
+          caretHidden
+          scrollEnabled={false}
+          underlineColorAndroid="transparent"
+          defaultValue={initialDisplayHex}
+          animatedProps={hexLabelAnimatedProps}
           style={[
             styles.hexLabel,
             { color: isDark ? "#A3A3A3" : "#737373" },
           ]}
-        >
-          {displayHex}
-        </Text>
+        />
       </View>
 
       <View style={styles.slidersCol}>
-        {/* Top Slider: Full Hue Spectrum */}
         <HorizontalSpectrumSlider
-          width={sliderWidth}
-          colors={RAINBOW_COLORS}
+          colors={HUE_SPECTRUM_COLORS}
           progressSV={hueProgressSV}
-          thumbAnimatedColorStyle={hueThumbColorStyle}
-          onThrottledChange={syncHexToJS}
-          onDragEnd={syncHexToJS}
+          thumbAnimatedColorStyle={hueColorStyle}
+          hitSlop={TOP_SLIDER_HIT_SLOP}
+          onCommitWorklet={commitHexWorklet}
         />
 
-        {/* Bottom Slider: Shades / Lightness */}
         <HorizontalSpectrumSlider
-          width={sliderWidth}
-          colors={["rgba(0,0,0,0)", "rgba(0,0,0,0)"]}
           progressSV={toneProgressSV}
           thumbAnimatedColorStyle={swatchAnimatedStyle}
-          onThrottledChange={syncHexToJS}
-          onDragEnd={syncHexToJS}
+          hitSlop={BOTTOM_SLIDER_HIT_SLOP}
+          onCommitWorklet={commitHexWorklet}
         >
           <Animated.View
             pointerEvents="none"
-            style={[StyleSheet.absoluteFill, toneBarBaseStyle]}
+            style={[StyleSheet.absoluteFill, hueColorStyle]}
           />
           <LinearGradient
-            colors={[
-              "rgba(0,0,0,0.72)",
-              "rgba(0,0,0,0)",
-              "rgba(255,255,255,0.68)",
-            ]}
-            locations={[0, 0.5, 1]}
-            start={{ x: 0, y: 0.5 }}
-            end={{ x: 1, y: 0.5 }}
+            colors={TONE_OVERLAY_COLORS}
+            locations={TONE_OVERLAY_LOCATIONS}
+            start={TONE_GRADIENT_START}
+            end={TONE_GRADIENT_END}
             style={StyleSheet.absoluteFill}
           />
         </HorizontalSpectrumSlider>
@@ -151,12 +165,16 @@ const styles = StyleSheet.create({
   hexLabel: {
     position: "absolute",
     bottom: -20,
+    width: 64,
+    padding: 0,
+    textAlign: "center",
     fontSize: 10,
     fontWeight: "700",
     letterSpacing: 0.6,
     fontVariant: ["tabular-nums"],
   },
   slidersCol: {
+    flex: 1,
     height: 56,
     justifyContent: "space-between",
   },

@@ -10,30 +10,71 @@ export const RAINBOW_COLORS = [
   "#FF3B30",
 ] as const;
 
+export const DEFAULT_SATURATION = 88;
+export const MIN_LIGHTNESS = 15;
+export const LIGHTNESS_RANGE = 67;
+
+export const HUE_SPECTRUM_COLORS = [
+  "#F00F0F",
+  "#F0F00F",
+  "#0FF00F",
+  "#0FF0F0",
+  "#0F0FF0",
+  "#F00FF0",
+  "#F00F0F",
+] as const;
+
+export const TONE_OVERLAY_COLORS = [
+  "rgba(0,0,0,0.72)",
+  "rgba(0,0,0,0)",
+  "rgba(255,255,255,0.68)",
+] as const;
+
+export const TONE_OVERLAY_LOCATIONS = [0, 0.5, 1] as const;
+
+const HEX_CHARS = "0123456789ABCDEF";
+
+export function progressToHueWorklet(progress: number): number {
+  "worklet";
+  return Math.round(Math.max(0, Math.min(1, progress)) * 359);
+}
+
+export function progressToLightnessWorklet(progress: number): number {
+  "worklet";
+  return Math.round(
+    MIN_LIGHTNESS + Math.max(0, Math.min(1, progress)) * LIGHTNESS_RANGE
+  );
+}
+
+export function lightnessToProgress(lightness: number): number {
+  return Math.max(0, Math.min(1, (lightness - MIN_LIGHTNESS) / LIGHTNESS_RANGE));
+}
+
 export function hslToHexWorklet(h: number, s: number, l: number): string {
   "worklet";
+  const hue = ((h % 360) + 360) % 360;
   const sNorm = s / 100;
   const lNorm = l / 100;
   const c = (1 - Math.abs(2 * lNorm - 1)) * sNorm;
-  const x = c * (1 - Math.abs(((h / 60) % 2) - 1));
+  const x = c * (1 - Math.abs(((hue / 60) % 2) - 1));
   const m = lNorm - c / 2;
 
-  let r = 0,
-    g = 0,
-    b = 0;
-  if (h < 60) {
+  let r = 0;
+  let g = 0;
+  let b = 0;
+  if (hue < 60) {
     r = c;
     g = x;
-  } else if (h < 120) {
+  } else if (hue < 120) {
     r = x;
     g = c;
-  } else if (h < 180) {
+  } else if (hue < 180) {
     g = c;
     b = x;
-  } else if (h < 240) {
+  } else if (hue < 240) {
     g = x;
     b = c;
-  } else if (h < 300) {
+  } else if (hue < 300) {
     r = x;
     b = c;
   } else {
@@ -41,13 +82,19 @@ export function hslToHexWorklet(h: number, s: number, l: number): string {
     b = x;
   }
 
-  const toHex = (n: number) =>
-    Math.round((n + m) * 255)
-      .toString(16)
-      .padStart(2, "0")
-      .toUpperCase();
+  const rByte = Math.max(0, Math.min(255, Math.round((r + m) * 255)));
+  const gByte = Math.max(0, Math.min(255, Math.round((g + m) * 255)));
+  const bByte = Math.max(0, Math.min(255, Math.round((b + m) * 255)));
 
-  return `#${toHex(r)}${toHex(g)}${toHex(b)}`;
+  return (
+    "#" +
+    HEX_CHARS[(rByte >> 4) & 15] +
+    HEX_CHARS[rByte & 15] +
+    HEX_CHARS[(gByte >> 4) & 15] +
+    HEX_CHARS[gByte & 15] +
+    HEX_CHARS[(bByte >> 4) & 15] +
+    HEX_CHARS[bByte & 15]
+  );
 }
 
 export function hslToHex(h: number, s: number, l: number): string {
