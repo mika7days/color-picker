@@ -1,6 +1,5 @@
-import React, { useMemo, useState } from "react";
+import React, { useCallback, useMemo, useRef } from "react";
 import {
-  LayoutChangeEvent,
   Pressable,
   StyleSheet,
   Text,
@@ -17,31 +16,27 @@ export default function ColorPickerModal() {
   const isDark = useColorScheme() === "dark";
   const { initialHex } = useLocalSearchParams<{ initialHex?: string }>();
 
-  const [containerWidth, setContainerWidth] = useState(0);
   const parsed = useMemo(() => hexToHsl(initialHex), [initialHex]);
-  const [pickedHex, setPickedHex] = useState(initialHex ?? "#7C3AED");
+  const pickedHexRef = useRef(initialHex ?? "#7C3AED");
 
-  const handleLayout = (e: LayoutChangeEvent) => {
-    const w = e.nativeEvent.layout.width;
-    if (w > 0 && w !== containerWidth) setContainerWidth(w);
-  };
+  const handleCommitHex = useCallback((hex: string) => {
+    pickedHexRef.current = hex;
+  }, []);
 
   const handleDone = () => {
     router.dismissTo({
       pathname: "/",
-      params: { selectedHex: pickedHex },
+      params: { selectedHex: pickedHexRef.current },
     });
   };
 
   return (
     <View
-      onLayout={handleLayout}
       style={[
         styles.container,
         { backgroundColor: isDark ? "#121212" : "#F8F9FA" },
       ]}
     >
-      {/* Header Bar */}
       <View style={styles.header}>
         <Pressable
           onPress={() => router.back()}
@@ -75,13 +70,12 @@ export default function ColorPickerModal() {
         </Pressable>
       </View>
 
-      {/* Fixed-Height Picker Stage */}
       <View style={styles.stage}>
         <CustomColorPicker
+          key={initialHex ?? "#7C3AED"}
           initialHue={parsed.h}
           initialLightness={parsed.l}
-          containerWidth={containerWidth}
-          onCommitHex={setPickedHex}
+          onCommitHex={handleCommitHex}
         />
       </View>
     </View>
