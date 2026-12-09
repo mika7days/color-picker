@@ -77,7 +77,9 @@ export function CustomColorPicker({
 
   const commitHexWorklet = () => {
     "worklet";
-    scheduleOnRN(onCommitHex, selectedHexSV.get());
+    const h = progressToHueWorklet(hueProgressSV.get());
+    const l = progressToLightnessWorklet(toneProgressSV.get());
+    scheduleOnRN(onCommitHex, hslToHexWorklet(h, DEFAULT_SATURATION, l));
   };
 
   const swatchAnimatedStyle = useAnimatedStyle(() => ({
